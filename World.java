@@ -4,9 +4,17 @@ import static org.lwjgl.opengl.GL11.*;
 
 public class World {
     public final int WX = 64, WY = 32, WZ = 64;
+    public int renderRange = 36;
     public Map<Long, Integer> blocks = new HashMap<>();
+    public Set<Long> generatedChunks = new HashSet<>();
     public List<int[]> torches = new ArrayList<>();
     public List<Mob> mobs = new ArrayList<>();
+    private int lastTex = -1;
+
+    // Otwarte rejestry dla modow
+    public static Map<Integer, String> customNames = new HashMap<>();
+    public static Set<Integer> nonSolidBlocks = new HashSet<>(Arrays.asList(0, 11, 13));
+    public static Set<Integer> transparentBlocks = new HashSet<>(Arrays.asList(0, 10, 11, 12, 13));
 
     public static class Mob {
         public float x, y, z, yaw, hp = 10;
@@ -20,6 +28,10 @@ public class World {
 
     public static long key(int x, int y, int z) {
         return (((long) (x & 0x1FFFFF)) << 42) | (((long) (y & 0xFFFFF)) << 21) | ((long) (z & 0x1FFFFF));
+    }
+
+    public static long chunkKey(int cx, int cz) {
+        return (((long) cx) << 32) | (cz & 0xFFFFFFFFL);
     }
 
     public int getBlock(int x, int y, int z) {
@@ -39,27 +51,62 @@ public class World {
 
     public void generate() {
         blocks.clear();
+        generatedChunks.clear();
         torches.clear();
         mobs.clear();
-        Random rand = new Random(12345);
-        for (int x = 0; x < WX; x++)
-            for (int z = 0; z < WZ; z++) {
-                int h = 4 + (int) Math.round(Math.sin(x * 0.2) * 2.0 + Math.cos(z * 0.2) * 2.0);
+        ensureChunksAround(16, 16);
+    }
+
+    public void ensureChunksAround(float px, float pz) {
+        int pcx = Math.floorDiv((int) Math.floor(px), 16);
+        int pcz = Math.floorDiv((int) Math.floor(pz), 16);
+        int radius = 3;
+
+        for (int cx = pcx - radius; cx <= pcx + radius; cx++) {
+            for (int cz = pcz - radius; cz <= pcz + radius; cz++) {
+                long ck = chunkKey(cx, cz);
+                if (!generatedChunks.contains(ck)) {
+                    generatedChunks.add(ck);
+                    generateChunk(cx, cz);
+                }
+            }
+        }
+    }
+
+    private void generateChunk(int cx, int cz) {
+        int startX = cx * 16;
+        int startZ = cz * 16;
+        Random rand = new Random(cx * 341873128712L + cz * 132897987541L + 12345L);
+
+        for (int lx = 0; lx < 16; lx++) {
+            for (int lz = 0; lz < 16; lz++) {
+                int x = startX + lx;
+                int z = startZ + lz;
+                double n1 = Math.sin(x * 0.12) * 2.5 + Math.cos(z * 0.12) * 2.5;
+                double n2 = Math.sin((x + z) * 0.05) * 2.0;
+                int h = 5 + (int) Math.round(n1 + n2);
                 if (h < 2) h = 2;
+
                 for (int y = 0; y < h; y++) {
                     if (y == h - 1) setBlock(x, y, z, 2);
                     else if (y == 0) setBlock(x, y, z, 3);
+                    else if (y < h - 3) setBlock(x, y, z, 3);
                     else setBlock(x, y, z, 1);
                 }
-                if (x > 3 && x < WX - 4 && z > 3 && z < WZ - 4 && (Math.abs(x - 16) > 3 || Math.abs(z - 16) > 3))
-                    if (rand.nextInt(45) == 0) placeTree(x, h, z);
+
+                if (lx >= 2 && lx <= 13 && lz >= 2 && lz <= 13 && (Math.abs(x - 16) > 4 || Math.abs(z - 16) > 4)) {
+                    if (rand.nextInt(42) == 0) placeTree(x, h, z);
+                }
             }
+        }
     }
 
     public boolean saveMap(String fileName) {
         if (!fileName.endsWith(".map")) fileName += ".map";
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(fileName)))) {
-            out.writeInt(0x4D415033);
+            out.writeInt(0x4D415034);
+            out.writeInt(generatedChunks.size());
+            for (long ck : generatedChunks) out.writeLong(ck);
             out.writeInt(blocks.size());
             for (Map.Entry<Long, Integer> e : blocks.entrySet()) {
                 out.writeLong(e.getKey());
@@ -75,9 +122,12 @@ public class World {
         if (!f.exists()) return false;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(f)))) {
             int magic = in.readInt();
-            if (magic != 0x4D415033) return false;
+            if (magic != 0x4D415034) return false;
             blocks.clear();
+            generatedChunks.clear();
             torches.clear();
+            int chunkCount = in.readInt();
+            for (int i = 0; i < chunkCount; i++) generatedChunks.add(in.readLong());
             int count = in.readInt();
             for (int i = 0; i < count; i++) {
                 long k = in.readLong();
@@ -105,13 +155,11 @@ public class World {
     }
 
     public boolean isSolid(int x, int y, int z) {
-        int b = getBlock(x, y, z);
-        return b != 0 && b != 11 && b != 13;
+        return !nonSolidBlocks.contains(getBlock(x, y, z));
     }
 
     public boolean isOpaque(int x, int y, int z) {
-        int b = getBlock(x, y, z);
-        return b >= 1 && b <= 9;
+        return !transparentBlocks.contains(getBlock(x, y, z));
     }
 
     public int[] raycast(float px, float py, float pz, float yaw, float pitch) {
@@ -123,7 +171,8 @@ public class World {
         int prevX = (int) Math.floor(px), prevY = (int) Math.floor(py), prevZ = (int) Math.floor(pz);
         for (float d = 0.0f; d < 32.0f; d += 0.08f) {
             int bx = (int) Math.floor(px + dx * d), by = (int) Math.floor(py + dy * d), bz = (int) Math.floor(pz + dz * d);
-            if (getBlock(bx, by, bz) != 0) {
+            int b = getBlock(bx, by, bz);
+            if (b != 0 && b != 14) {
                 return new int[]{bx, by, bz, prevX, prevY, prevZ};
             }
             prevX = bx; prevY = by; prevZ = bz;
@@ -132,6 +181,7 @@ public class World {
     }
 
     public static String getBlockName(int t) {
+        if (customNames.containsKey(t)) return customNames.get(t);
         String[] names = {"", "Ziemia", "Trawa", "Kamien", "Drewno", "Liscie", "Deski", "Bruk", "Piasek", "Cegla", "Drzwi", "Drzwi (otw)", "Lozko", "Pochodnia"};
         return (t >= 1 && t < names.length) ? names[t] : "";
     }
@@ -154,21 +204,32 @@ public class World {
         return Math.min(1.0f, best);
     }
 
-    public void render(int[] target, Network net, float sunLight, float camX, float camY, float camZ) {
+    private void bindTex(int texId) {
+        if (lastTex != texId) {
+            glBindTexture(GL_TEXTURE_2D, texId);
+            lastTex = texId;
+        }
+    }
+
+    public void render(int[] target, Network net, float sunLight, float camX, float camY, float camZ, List<ModApi.Action> render3DHooks) {
+        ensureChunksAround(camX, camZ);
+
         glEnable(GL_TEXTURE_2D);
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(1.0f, 1.0f);
+        lastTex = -1;
 
         int cx = (int) Math.floor(camX), cy = (int) Math.floor(camY), cz = (int) Math.floor(camZ);
-        int range = 36;
+        int range = renderRange;
 
         for (Map.Entry<Long, Integer> entry : blocks.entrySet()) {
             long k = entry.getKey();
             int x = (int) ((k >> 42) & 0x1FFFFF); if ((x & 0x100000) != 0) x |= ~0x1FFFFF;
+            if (Math.abs(x - cx) > range) continue;
             int y = (int) ((k >> 21) & 0xFFFFF);  if ((y & 0x80000) != 0)  y |= ~0xFFFFF;
+            if (Math.abs(y - cy) > range) continue;
             int z = (int) (k & 0x1FFFFF);         if ((z & 0x100000) != 0) z |= ~0x1FFFFF;
-
-            if (Math.abs(x - cx) > range || Math.abs(y - cy) > range || Math.abs(z - cz) > range) continue;
+            if (Math.abs(z - cz) > range) continue;
 
             boolean topOpen = !isOpaque(x, y + 1, z);
             boolean botOpen = !isOpaque(x, y - 1, z);
@@ -178,66 +239,66 @@ public class World {
             boolean lOpen = !isOpaque(x - 1, y, z);
 
             int t = entry.getValue();
-            if (t >= 1 && t <= 9 && !topOpen && !botOpen && !fOpen && !bOpen && !rOpen && !lOpen) continue;
+            if (!transparentBlocks.contains(t) && !topOpen && !botOpen && !fOpen && !bOpen && !rOpen && !lOpen) continue;
 
             float light = (t == 13) ? 1.0f : getLightAt(x, y, z, sunLight);
 
             if (t == 10 || t == 11) {
-                glBindTexture(GL_TEXTURE_2D, TextureFnd.getTex(t, false));
-                if (t == 10) renderBoxCustom(x, y, z + 0.4f, x + 1, y + 1, z + 0.6f, light);
-                else renderBoxCustom(x, y, z, x + 0.2f, y + 1, z + 1, light);
-                continue;
-            }
-            if (t == 12) {
-                glBindTexture(GL_TEXTURE_2D, TextureFnd.getTex(t, false));
-                renderBoxCustom(x, y, z, x + 1, y + 0.55f, z + 1, light);
-                continue;
-            }
-            if (t == 13) {
-                glBindTexture(GL_TEXTURE_2D, TextureFnd.getTex(t, false));
-                renderBoxCustom(x + 0.42f, y, z + 0.42f, x + 0.58f, y + 0.75f, z + 0.58f, 1.0f);
-                continue;
-            }
-
-            if (topOpen) {
-                glBindTexture(GL_TEXTURE_2D, TextureFnd.getTex(t, true));
-                glColor3f(light, light, light);
-                glBegin(GL_QUADS);
-                glTexCoord2f(0, 0); glVertex3f(x, y + 1, z);
-                glTexCoord2f(0, 1); glVertex3f(x, y + 1, z + 1);
-                glTexCoord2f(1, 1); glVertex3f(x + 1, y + 1, z + 1);
-                glTexCoord2f(1, 0); glVertex3f(x + 1, y + 1, z);
-                glEnd();
-            }
-            if (botOpen) {
-                glBindTexture(GL_TEXTURE_2D, TextureFnd.getTex(t == 2 ? 1 : t, false));
-                glColor3f(0.65f * light, 0.65f * light, 0.65f * light);
-                glBegin(GL_QUADS);
-                glTexCoord2f(0, 0); glVertex3f(x, y, z);
-                glTexCoord2f(1, 0); glVertex3f(x + 1, y, z);
-                glTexCoord2f(1, 1); glVertex3f(x + 1, y, z + 1);
-                glTexCoord2f(0, 1); glVertex3f(x, y, z + 1);
-                glEnd();
-            }
-            glBindTexture(GL_TEXTURE_2D, TextureFnd.getTex(t, false));
-            if (fOpen) drawTexSide(x, y, z + 1, x + 1, z + 1, 0.95f * light);
-            if (bOpen) drawTexSide(x + 1, y, z, x, z, 0.80f * light);
-            if (rOpen) drawTexSide(x + 1, y, z + 1, x + 1, z, 0.88f * light);
-            if (lOpen) drawTexSide(x, y, z, x, z + 1, 0.88f * light);
-        }
-
-        glDisable(GL_POLYGON_OFFSET_FILL);
-        glDisable(GL_TEXTURE_2D);
-
-        if (target != null) {
-            glColor3f(1, 1, 1); glLineWidth(3.0f); glBegin(GL_LINES);
+                bindTex(TextureFnd.getTex(t, false));
+if (t == 10) renderBoxCustom(x, y, z + 0.4f, x + 1, y + 1, z + 0.6f, light);
+else renderBoxCustom(x, y, z, x + 0.2f, y + 1, z + 1, light);
+continue;
+}
+if (t == 12) {
+bindTex(TextureFnd.getTex(t, false));
+renderBoxCustom(x, y, z, x + 1, y + 0.55f, z + 1, light);
+continue;
+}
+if (t == 13) {
+bindTex(TextureFnd.getTex(t, false));
+renderBoxCustom(x + 0.42f, y, z + 0.42f, x + 0.58f, y + 0.75f, z + 0.58f, 1.0f);
+continue;
+}
+if (topOpen) {
+bindTex(TextureFnd.getTex(t, true));
+glColor3f(light, light, light);
+glBegin(GL_QUADS);
+glTexCoord2f(0, 0); glVertex3f(x, y + 1, z);
+glTexCoord2f(0, 1); glVertex3f(x, y + 1, z + 1);
+glTexCoord2f(1, 1); glVertex3f(x + 1, y + 1, z + 1);
+glTexCoord2f(1, 0); glVertex3f(x + 1, y + 1, z);
+glEnd();
+}
+if (botOpen) {
+bindTex(TextureFnd.getTex(t == 2 ? 1 : t, false));
+glColor3f(0.65f * light, 0.65f * light, 0.65f * light);
+glBegin(GL_QUADS);
+glTexCoord2f(0, 0); glVertex3f(x, y, z);
+glTexCoord2f(1, 0); glVertex3f(x + 1, y, z);
+glTexCoord2f(1, 1); glVertex3f(x + 1, y, z + 1);
+glTexCoord2f(0, 1); glVertex3f(x, y, z + 1);
+glEnd();
+}
+bindTex(TextureFnd.getTex(t, false));
+if (fOpen) drawTexSide(x, y, z + 1, x + 1, z + 1, 0.95f * light);
+if (bOpen) drawTexSide(x + 1, y, z, x, z, 0.80f * light);
+if (rOpen) drawTexSide(x + 1, y, z + 1, x + 1, z, 0.88f * light);
+if (lOpen) drawTexSide(x, y, z, x, z + 1, 0.88f * light);
+}
+if (render3DHooks != null) {
+for (ModApi.Action a : render3DHooks) a.run();
+}
+glDisable(GL_POLYGON_OFFSET_FILL);
+glDisable(GL_TEXTURE_2D);
+if (target != null) {
+glColor3f(1, 1, 1); glLineWidth(3.0f); glBegin(GL_LINES);
 drawBoxLines(target[0] - 0.004f, target[1] - 0.004f, target[2] - 0.004f, target[0] + 1.004f, target[1] + 1.004f, target[2] + 1.004f);
 glEnd();
 }
 if (net != null && net.connected) renderHumanoid(net.otherX, net.otherY, net.otherZ, net.otherYaw, 0.10f, 0.65f, 0.75f);
 for (Mob m : mobs) renderHumanoid(m.x, m.y, m.z, m.yaw, 0.25f, 0.65f, 0.20f);
 }
-private void renderBoxCustom(float x0, float y0, float z0, float x1, float y1, float z1, float l) {
+public void renderBoxCustom(float x0, float y0, float z0, float x1, float y1, float z1, float l) {
 glColor3f(l, l, l);
 glBegin(GL_QUADS);
 glTexCoord2f(0, 0); glVertex3f(x0, y1, z0); glTexCoord2f(0, 1); glVertex3f(x0, y1, z1);

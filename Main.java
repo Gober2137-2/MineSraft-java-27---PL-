@@ -11,28 +11,29 @@ import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.system.MemoryUtil.*;
 
 public class Main {
-    private long window;
-    private World world;
-    private Hud hud;
-    private Network net;
-    private int state = 0, prevMenuState = 0, selectedBlock = 2;
-    private String inputIp = "127.0.0.1", localIp = "127.0.0.1";
+    public long window;
+    public World world;
+    public Hud hud;
+    public Network net;
+    public ModApi.ModContext modCtx = new ModApi.ModContext();
+    public int state = 0, prevMenuState = 0, selectedBlock = 2;
+    public String inputIp = "127.0.0.1", localIp = "127.0.0.1";
 
-    private boolean creative = true, flying = false, chatOpen = false, craftOpen = false, ignoreNextChar = false;
-    private String chatInput = "";
+    public boolean creative = true, flying = false, chatOpen = false, craftOpen = false, ignoreNextChar = false;
+    public String chatInput = "";
     private long lastSpaceTime = 0, lastDamageTime = 0;
 
-    private float px = 16.0f, py = 10.0f, pz = 16.0f, velY = 0.0f, yaw = 45.0f, pitch = 20.0f;
-    private float lastPx = 16.0f, lastPy = 10.0f, lastPz = 16.0f;
-    private float speedMultiplier = 1.0f, worldTime = 0.35f;
-    private int hp = 20;
+    public float px = 16.0f, py = 12.0f, pz = 16.0f, velY = 0.0f, yaw = 45.0f, pitch = 20.0f;
+    public float lastPx = 16.0f, lastPy = 12.0f, lastPz = 16.0f;
+    public float speedMultiplier = 1.0f, worldTime = 0.35f;
+    public int hp = 20;
 
-    private int[] hotbar = {1, 2, 3, 4, 6, 9, 10, 12, 13};
-    private int[] counts = {10, 10, 10, 8, 8, 8, 2, 1, 4};
+    public int[] hotbar = {1, 2, 3, 4, 6, 9, 10, 12, 13};
+    public int[] counts = {10, 10, 10, 8, 8, 8, 2, 1, 4};
 
-    private boolean onGround = false, firstMouse = true, f2Pressed = false, escPressed = false;
+    public boolean onGround = false, firstMouse = true, f2Pressed = false, escPressed = false;
     private double lastX = 400, lastY = 300;
-    private int[] targetBlock = null;
+    public int[] targetBlock = null;
     private Random rand = new Random();
 
     public void run(String[] args) {
@@ -41,7 +42,7 @@ public class Main {
 
         if (!glfwInit()) throw new IllegalStateException("Blad GLFW");
         glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
-        window = glfwCreateWindow(800, 600, "MineSraft 3D: Java dedytion 1.6", NULL, NULL);
+        window = glfwCreateWindow(800, 600, "MineSraft 3D: Java dedytion 1.8", NULL, NULL);
 
         glfwSetScrollCallback(window, (win, xoff, yoff) -> {
             if (state != 1 || chatOpen || craftOpen) return;
@@ -66,6 +67,10 @@ public class Main {
                 if (key == GLFW_KEY_BACKSPACE && inputIp.length() > 0) inputIp = inputIp.substring(0, inputIp.length() - 1);
                 else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) connectToIp();
                 return;
+            }
+
+            if (state == 1) {
+                for (ModApi.KeyHook kh : modCtx.keyHooks) kh.onKey(key, action);
             }
 
             if (state == 1 && action == GLFW_PRESS) {
@@ -145,6 +150,10 @@ public class Main {
                     if (my[0] >= 345 && my[0] <= 383) craftItem(4);
                 }
             } else if (state == 1 && !chatOpen && !craftOpen) {
+                for (ModApi.MouseHook mh : modCtx.mouseHooks) {
+                    if (mh.onMouse(button, action, targetBlock)) return;
+                }
+
                 if (button == GLFW_MOUSE_BUTTON_LEFT) {
                     if (hitMob()) return;
                     if (targetBlock != null) {
@@ -172,7 +181,6 @@ public class Main {
                         }
                     }
 
-                    // Brak limitu budowania: jesli nie celujesz w blok, stawia blok w powietrzu 3.5 kratki przed Toba!
                     int nx, ny, nz;
                     if (targetBlock != null) {
                         nx = targetBlock[3]; ny = targetBlock[4]; nz = targetBlock[5];
@@ -201,15 +209,20 @@ public class Main {
         });
 
         glfwMakeContextCurrent(window);
-        glfwSwapInterval(1);
         GL.createCapabilities();
         glEnable(GL_DEPTH_TEST);
 
         TextureFnd.init();
-        world = new World();
-        net = new Network(world);
-        hud = new Hud();
-net.addChat("[System] Usunieto limity budowania (nieskonczone X/Y/Z i budowanie w powietrzu)!");
+world = new World();
+net = new Network(world);
+hud = new Hud();
+net.addChat("[System] Wpisz ///help | Folder modow: mods/");
+modCtx.game = this;
+modCtx.window = window;
+modCtx.world = world;
+modCtx.hud = hud;
+modCtx.net = net;
+ModApi.loadMods(modCtx);
 while (!glfwWindowShouldClose(window)) {
 if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
 if (!escPressed && !chatOpen && !craftOpen) {
@@ -231,6 +244,7 @@ if (glfwGetKey(window, GLFW_KEY_1 + k) == GLFW_PRESS) selectedBlock = k + 1;
 }
 updatePhysics();
 }
+for (ModApi.Action a : modCtx.tickHooks) a.run();
 updateMobs(sun < 0.45f);
 targetBlock = world.raycast(px, py + 1.62f, pz, yaw, pitch);
 net.sendPos(px, py, pz, yaw);
@@ -245,8 +259,8 @@ glMatrixMode(GL_MODELVIEW); glLoadIdentity();
 glRotatef(pitch, 1, 0, 0);
 glRotatef(yaw, 0, 1, 0);
 glTranslatef(-px, -(py + 1.62f), -pz);
-world.render(state == 1 ? targetBlock : null, net, sun, px, py, pz);
-hud.render(state, selectedBlock, net, inputIp, localIp, creative, flying, chatOpen, chatInput, craftOpen, hp, hotbar, counts, worldTime);
+world.render(state == 1 ? targetBlock : null, net, sun, px, py, pz, modCtx.render3DHooks);
+hud.render(state, selectedBlock, net, inputIp, localIp, creative, flying, chatOpen, chatInput, craftOpen, hp, hotbar, counts, worldTime, modCtx);
 glfwSwapBuffers(window);
 glfwPollEvents();
 }
@@ -254,7 +268,7 @@ world.saveMap("world.map");
 glfwDestroyWindow(window);
 glfwTerminate();
 }
-private void addItemToInv(int id, int amount) {
+public void addItemToInv(int id, int amount) {
 for (int i = 0; i < 9; i++) {
 if (hotbar[i] == id) { counts[i] += amount; return; }
 }
@@ -321,7 +335,7 @@ if (dist < 1.2f && Math.abs(m.y - py) < 1.8f && System.currentTimeMillis() - las
 hp -= 2;
 lastDamageTime = System.currentTimeMillis();
 if (hp <= 0) {
-hp = 20; px = 16; py = 10; pz = 16;
+hp = 20; px = 16; py = 12; pz = 16;
 net.addChat("[Smierc] Zostales pokonany przez Zombie!");
 }
 }
@@ -337,7 +351,8 @@ return;
 String[] p = text.split(" ");
 String cmd = p[0].toLowerCase();
 if (cmd.equals("///help")) {
-net.addChat("Komendy: ///gm 1|0, ///tp X Y Z, ///back, ///speed , ///time day|night, ///spawn, ///save, ///load, ///new, ///clear");
+net.addChat("Komendy: ///gm 1|0, ///tp X Y Z, ///back, ///speed , ///time day|night, ///spawn, ///save, ///load, ///new");
+if (!modCtx.commands.isEmpty()) net.addChat("Komendy z modow: " + String.join(", ", modCtx.commands.keySet()));
 } else if ((cmd.equals("///gamemode") || cmd.equals("///gm")) && p.length > 1) {
 if (p[1].equals("1") || p[1].equalsIgnoreCase("creative")) {
 creative = true;
@@ -352,7 +367,7 @@ float newX = Float.parseFloat(p[1]), newY = Float.parseFloat(p[2]), newZ = Float
 saveLastPosition();
 px = newX; py = newY; pz = newZ; velY = 0;
 net.addChat("[System] Teleportowano na " + px + " " + py + " " + pz);
-} catch (Exception e) { net.addChat("[Blad] Uzycie: ///tp 16 10 16"); }
+} catch (Exception e) { net.addChat("[Blad] Uzycie: ///tp 16 12 16"); }
 } else if (cmd.equals("///back")) {
 float tx = px, ty = py, tz = pz;
 px = lastPx; py = lastPy; pz = lastPz;
@@ -385,6 +400,8 @@ world.generate();
 net.addChat("[System] Wygenerowano nowy swiat!");
 } else if (cmd.equals("///clear")) {
 net.chatHistory.clear();
+} else if (modCtx.commands.containsKey(cmd)) {
+modCtx.commands.get(cmd).run();
 } else {
 net.addChat("[Blad] Nieznana komenda. Wpisz ///help");
 }
@@ -416,7 +433,7 @@ if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) { dx -= Math.cos(rad) * speed;
 if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) { dx += Math.cos(rad) * speed; dz += Math.sin(rad) * speed; }
 if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) {
 saveLastPosition();
-px = 16; py = 10; pz = 16; velY = 0;
+px = 16; py = 12; pz = 16; velY = 0;
 }
 if (flying) {
 velY = 0;

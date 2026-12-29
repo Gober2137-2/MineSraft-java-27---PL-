@@ -6,7 +6,7 @@ import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE;
 
 public class TextureFnd {
-    private static int[] textures = new int[20]; // 1..13 bloki, 14=gora trawy, 15=gora drewna
+    public static int[] textures = new int[256];
 
     public static void init() {
         File f = new File("textures.fnd");
@@ -14,18 +14,25 @@ public class TextureFnd {
         loadFnd(f);
     }
 
+    public static void registerCustomTexture(int id, int[][] pixels16x16) {
+        if (id >= 0 && id < textures.length) {
+            textures[id] = uploadTexture(pixels16x16);
+        }
+    }
+
     public static int getTex(int blockId, boolean isTop) {
-        if (blockId == 2 && isTop) return textures[14];
-        if (blockId == 4 && isTop) return textures[15];
-        if (blockId == 11) return textures[10]; // Otwarte drzwi uzywaja tekstury drzwi
-        if (blockId >= 1 && blockId <= 13) return textures[blockId];
+        if (blockId == 2 && isTop) return textures[240];
+        if (blockId == 4 && isTop) return textures[241];
+        if (blockId == 11) return textures[10];
+        if (blockId >= 1 && blockId < textures.length && textures[blockId] != 0) return textures[blockId];
         return textures[1];
     }
 
     private static void createDefaultFnd(File f) {
         try (PrintWriter pw = new PrintWriter(new FileWriter(f))) {
             Random r = new Random(42);
-            for (int id = 1; id <= 15; id++) {
+            int[] ids = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 240, 241};
+            for (int id : ids) {
                 pw.println("BLOCK " + id);
                 for (int y = 0; y < 16; y++) {
                     StringBuilder row = new StringBuilder();
@@ -50,11 +57,11 @@ public class TextureFnd {
         if (id == 7) return ((x % 4 == 0) || (y % 4 == 0)) ? 's' : 'S';
         if (id == 8) return r.nextInt(5) == 0 ? 'W' : 'Y';
         if (id == 9) return (y % 4 == 0 || (x + (y / 4) * 4) % 8 == 0) ? 'W' : 'R';
-        if (id == 10) return (x == 0 || x == 15 || y == 0 || y == 15 || (x > 3 && x < 12 && y > 2 && y < 7)) ? 'K' : (x == 12 && y == 8 ? 'Y' : 'L'); // Drzwi
-        if (id == 12) return (x < 4) ? 'W' : 'R'; // Lozko (poduszka + czerwona koldra)
-        if (id == 13) return (y < 4) ? 'Y' : 'K'; // Pochodnia (plomien + trzonek)
-        if (id == 14) return r.nextInt(3) == 0 ? 'g' : 'G';
-        if (id == 15) return (x == 0 || x == 15 || y == 0 || y == 15) ? 'K' : 'L';
+        if (id == 10) return (x == 0 || x == 15 || y == 0 || y == 15 || (x > 3 && x < 12 && y > 2 && y < 7)) ? 'K' : (x == 12 && y == 8 ? 'Y' : 'L');
+        if (id == 12) return (x < 4) ? 'W' : 'R';
+        if (id == 13) return (y < 4) ? 'Y' : 'K';
+        if (id == 240) return r.nextInt(3) == 0 ? 'g' : 'G';
+        if (id == 241) return (x == 0 || x == 15 || y == 0 || y == 15) ? 'K' : 'L';
         return 'B';
     }
 
@@ -69,7 +76,7 @@ public class TextureFnd {
                 if (line.startsWith("BLOCK ")) {
                     curId = Integer.parseInt(line.substring(6).trim());
                     row = 0;
-                } else if (curId >= 1 && curId <= 19 && row < 16) {
+                } else if (curId >= 1 && curId < textures.length && row < 16) {
                     for (int x = 0; x < 16 && x < line.length(); x++) pixels[row][x] = charToRgb(line.charAt(x));
                     row++;
                     if (row == 16) textures[curId] = uploadTexture(pixels);
@@ -93,7 +100,7 @@ public class TextureFnd {
         return 0xFF00FF;
     }
 
-    private static int uploadTexture(int[][] pixels) {
+    public static int uploadTexture(int[][] pixels) {
         ByteBuffer buf = BufferUtils.createByteBuffer(16 * 16 * 4);
         for (int y = 0; y < 16; y++)
             for (int x = 0; x < 16; x++) {

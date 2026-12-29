@@ -51,7 +51,7 @@ public class Hud {
         return res;
     }
 
-    private void drawStr(String text, int size, float x, float y, boolean center) {
+    public void drawStr(String text, int size, float x, float y, boolean center) {
         if (text.isEmpty()) return;
         int[] t = getTex(text, size);
         float rx = center ? x - t[1] / 2.0f : x;
@@ -65,7 +65,7 @@ public class Hud {
         glDisable(GL_TEXTURE_2D);
     }
 
-    public void render(int state, int sel, Network net, String inputIp, String localIp, boolean creative, boolean flying, boolean chatOpen, String chatInput, boolean craftOpen, int hp, int[] hotbar, int[] counts, float worldTime) {
+    public void render(int state, int sel, Network net, String inputIp, String localIp, boolean creative, boolean flying, boolean chatOpen, String chatInput, boolean craftOpen, int hp, int[] hotbar, int[] counts, float worldTime, ModApi.ModContext modCtx) {
         frames++;
         long now = System.currentTimeMillis();
         if (now - lastFpsTime >= 1000) {
@@ -86,7 +86,7 @@ public class Hud {
             glEnd();
 
             int hour = (int) ((worldTime * 24) % 24);
-            String info = "FPS: " + fps + " | Tryb: " + (creative ? "CREATIVE" : "SURVIVAL | HP: " + hp + "/20") + (flying ? " [LOT]" : "") + " | Czas: " + String.format("%02d:00", hour);
+            String info = "FPS: " + fps + " | " + (creative ? "CREATIVE" : "SURVIVAL HP:" + hp) + (flying ? " [LOT]" : "") + " | " + String.format("%02d:00", hour);
             drawStr(info, 14, 10, 8, false);
             drawStr(World.getBlockName(hotbar[sel - 1]) + (creative ? "" : " (" + counts[sel - 1] + ")"), 16, 400, 512, true);
 
@@ -117,6 +117,10 @@ public class Hud {
                 drawCraftBtn(210, 345, "4: Pochodnia (x4) <- 1x Drewno");
             }
 
+            if (modCtx != null) {
+                for (ModApi.Action a : modCtx.render2DHooks) a.run();
+            }
+
             int cy = 480 - net.chatHistory.size() * 20;
             if (!net.chatHistory.isEmpty()) {
                 glColor4f(0, 0, 0, chatOpen ? 0.55f : 0.25f);
@@ -135,7 +139,7 @@ public class Hud {
             }
         } else if (state == 3) {
             glColor4f(0, 0, 0, 0.80f); rect(0, 0, 800, 600);
-            drawStr("MineSraft 3D: Java dedytion 1.6", 32, 400, 90, true);
+            drawStr("MineSraft 3D: Java dedytion 1.8", 32, 400, 90, true);
             glColor3f(1, 1, 1); rect(218, 228, 582, 282);
             glColor3f(0.12f, 0.12f, 0.15f); rect(220, 230, 580, 280);
             String cur = (System.currentTimeMillis() % 1000 > 500) ? "_" : "";
@@ -147,7 +151,7 @@ public class Hud {
             drawStr("WROC", 20, 400, 390, true);
         } else {
             glColor4f(0, 0, 0, state == 0 ? 0.75f : 0.55f); rect(0, 0, 800, 600);
-            drawStr("MineSraft 3D: Java dedytion 1.6", 32, 400, 75, true);
+            drawStr("MineSraft 3D: Java dedytion 1.8", 32, 400, 75, true);
             if (net.isHost) drawStr("Twoje IP LAN: " + localIp + (net.connected ? " (POLACZONO)" : " (Czekam...)"), 17, 400, 130, true);
 
             glColor3f(0.25f, 0.72f, 0.25f); rect(260, 190, 540, 240);
@@ -169,7 +173,7 @@ public class Hud {
         drawStr(label, 15, x + 15, y + 8, false);
     }
 
-    private void rect(float x1, float y1, float x2, float y2) {
+    public void rect(float x1, float y1, float x2, float y2) {
         glBegin(GL_QUADS); glVertex2f(x1, y1); glVertex2f(x2, y1); glVertex2f(x2, y2); glVertex2f(x1, y2); glEnd();
     }
 }
