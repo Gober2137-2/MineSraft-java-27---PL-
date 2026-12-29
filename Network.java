@@ -13,7 +13,7 @@ public class Network {
 
     public void addChat(String msg) {
         chatHistory.add(msg);
-        if (chatHistory.size() > 7) chatHistory.remove(0);
+        if (chatHistory.size() > 14) chatHistory.remove(0);
     }
 
     public void startHost() {
@@ -26,9 +26,11 @@ public class Network {
                 setupStreams(client);
                 synchronized (out) {
                     out.writeByte(3);
-                    for (int x = 0; world.WX > x; x++)
-                        for (int y = 0; world.WY > y; y++)
-                            for (int z = 0; world.WZ > z; z++) out.writeInt(world.blocks[x][y][z]);
+                    out.writeInt(world.blocks.size());
+                    for (Map.Entry<Long, Integer> e : world.blocks.entrySet()) {
+                        out.writeLong(e.getKey());
+                        out.writeInt(e.getValue());
+                    }
                     out.flush();
                 }
             } catch (Exception e) { addChat("[Blad] " + e.getMessage()); }
@@ -61,11 +63,13 @@ public class Network {
             if (packet == 1) {
                 otherX = in.readFloat(); otherY = in.readFloat(); otherZ = in.readFloat(); otherYaw = in.readFloat();
             } else if (packet == 2) {
-                world.blocks[in.readInt()][in.readInt()][in.readInt()] = in.readInt();
+                world.setBlock(in.readInt(), in.readInt(), in.readInt(), in.readInt());
             } else if (packet == 3) {
-                for (int x = 0; world.WX > x; x++)
-                    for (int y = 0; world.WY > y; y++)
-                        for (int z = 0; world.WZ > z; z++) world.blocks[x][y][z] = in.readInt();
+                world.blocks.clear();
+                int count = in.readInt();
+                for (int i = 0; i < count; i++) {
+                    world.blocks.put(in.readLong(), in.readInt());
+                }
             } else if (packet == 4) {
                 addChat(in.readUTF());
             }
