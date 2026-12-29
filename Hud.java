@@ -112,7 +112,7 @@ public class Hud {
             }
         } else if (state == 3) {
             glColor4f(0, 0, 0, 0.80f); rect(0, 0, 800, 600);
-            drawStr("MineSraft 3D: Java dedytion 1.0", 32, 400, 90, true);
+            drawStr("MineSraft 3D: Java dedytion 1.4", 32, 400, 90, true);
             glColor3f(1, 1, 1); rect(218, 228, 582, 282);
             glColor3f(0.12f, 0.12f, 0.15f); rect(220, 230, 580, 280);
             String cur = (System.currentTimeMillis() % 1000 > 500) ? "_" : "";
@@ -124,7 +124,7 @@ public class Hud {
             drawStr("WROC", 20, 400, 390, true);
         } else {
             glColor4f(0, 0, 0, state == 0 ? 0.75f : 0.55f); rect(0, 0, 800, 600);
-            drawStr("MineSraft 3D: Java dedytion 1.0", 32, 400, 75, true);
+            drawStr("MineSraft 3D: Java dedytion 1.4", 32, 400, 75, true);
             if (net.isHost) drawStr("Twoje IP LAN: " + localIp + (net.connected ? " (POLACZONO)" : " (Czekam...)"), 17, 400, 130, true);
 
             glColor3f(0.25f, 0.72f, 0.25f); rect(260, 190, 540, 240);

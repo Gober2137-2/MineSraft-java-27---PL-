@@ -33,7 +33,7 @@ public class Main {
 
         if (!glfwInit()) throw new IllegalStateException("Blad GLFW");
         glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
-        window = glfwCreateWindow(800, 600, "MineSraft 3D: Java dedytion 1.0", NULL, NULL);
+        window = glfwCreateWindow(800, 600, "MineSraft 3D: Java dedytion 1.4", NULL, NULL);
 
         // Scroll myszy zmienia aktywny blok (1-9)
         glfwSetScrollCallback(window, (win, xoff, yoff) -> {
