@@ -17,11 +17,14 @@ public class Main {
     private int state = 0, prevMenuState = 0, selectedBlock = 2;
     private String inputIp = "127.0.0.1", localIp = "127.0.0.1";
 
-    private boolean creative = true, flying = false, chatOpen = false;
+    private boolean creative = true, flying = false, chatOpen = false, ignoreNextChar = false;
     private String chatInput = "";
     private long lastSpaceTime = 0;
 
     private float px = 16.0f, py = 7.0f, pz = 16.0f, velY = 0.0f, yaw = 45.0f, pitch = 20.0f;
+    private float lastPx = 16.0f, lastPy = 7.0f, lastPz = 16.0f;
+    private float speedMultiplier = 1.0f;
+
     private boolean onGround = false, firstMouse = true, f2Pressed = false, escPressed = false;
     private double lastX = 400, lastY = 300;
     private int[] targetBlock = null;
@@ -43,6 +46,10 @@ public class Main {
         });
 
         glfwSetCharCallback(window, (win, codepoint) -> {
+            if (ignoreNextChar) {
+                ignoreNextChar = false;
+                return;
+            }
             char c = (char) codepoint;
             if (state == 3) {
                 if ((Character.isDigit(c) || c == '.') && 15 > inputIp.length()) inputIp += c;
@@ -53,15 +60,19 @@ public class Main {
 
         glfwSetKeyCallback(window, (win, key, scancode, action, mods) -> {
             if (state == 3 && (action == GLFW_PRESS || action == GLFW_REPEAT)) {
-                if (key == GLFW_KEY_BACKSPACE && inputIp.length() > 0) inputIp = inputIp.substring(0, inputIp.length() - 1);
-                else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) connectToIp();
+                if (key == GLFW_KEY_BACKSPACE && inputIp.length() > 0) {
+                    inputIp = inputIp.substring(0, inputIp.length() - 1);
+                } else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) {
+                    connectToIp();
+                }
                 return;
             }
 
             if (state == 1 && action == GLFW_PRESS) {
                 if (!chatOpen && (key == GLFW_KEY_T || key == GLFW_KEY_SLASH)) {
                     chatOpen = true;
-                    chatInput = (key == GLFW_KEY_SLASH) ? "/" : "";
+                    ignoreNextChar = true;
+                    chatInput = (key == GLFW_KEY_SLASH) ? "///" : "";
                     return;
                 }
                 if (chatOpen) {
@@ -144,7 +155,7 @@ public class Main {
         world = new World();
         net = new Network(world);
         hud = new Hud();
-        net.addChat("[System] Wpisz /help na czacie (klawisz T)");
+        net.addChat("[System] Wpisz ///help na czacie (klawisz / lub T)");
 
         while (!glfwWindowShouldClose(window)) {
             if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
@@ -193,17 +204,23 @@ public class Main {
         glfwTerminate();
     }
 
+    private void saveLastPosition() {
+        lastPx = px;
+        lastPy = py;
+        lastPz = pz;
+    }
+
     private void executeChatOrCommand(String text) {
         if (text.isEmpty()) return;
-        if (!text.startsWith("/")) {
+        if (!text.startsWith("///")) {
             net.sendChat((net.isHost ? "[Host] " : "[Gracz] ") + text);
             return;
         }
         String[] p = text.split(" ");
         String cmd = p[0].toLowerCase();
-        if (cmd.equals("/help")) {
-            net.addChat("Komendy: /gm 1|0, /tp X Y Z, /time day|night, /save, /load, /new, /clear");
-        } else if ((cmd.equals("/gamemode") || cmd.equals("/gm")) && p.length > 1) {
+        if (cmd.equals("///help")) {
+            net.addChat("Komendy: ///gm 1|0, ///tp X Y Z, ///back, ///speed <1-10>, ///time day|night, ///save, ///load, ///new, ///clear");
+        } else if ((cmd.equals("///gamemode") || cmd.equals("///gm")) && p.length > 1) {
             if (p[1].equals("1") || p[1].equalsIgnoreCase("creative")) {
                 creative = true;
                 net.addChat("[System] Tryb gry: Creative (2x Spacja = lot)");
@@ -211,28 +228,58 @@ public class Main {
                 creative = false; flying = false;
                 net.addChat("[System] Tryb gry: Survival");
             }
-        } else if (cmd.equals("/tp") && p.length == 4) {
+        } else if (cmd.equals("///tp") && p.length == 4) {
             try {
-                px = Float.parseFloat(p[1]); py = Float.parseFloat(p[2]); pz = Float.parseFloat(p[3]);
-                velY = 0;
-                net.addChat("[System] Teleportowano na " + px + " " + py + " " + pz);
-            } catch (Exception e) { net.addChat("[Blad] Uzycie: /tp 16 10 16"); }
-        } else if (cmd.equals("/time") && p.length > 1) {
-            if (p[1].equalsIgnoreCase("night")) { glClearColor(0.05f, 0.06f, 0.15f, 0); net.addChat("[System] Ustawiono noc"); }
-else { glClearColor(0.5f, 0.8f, 1.0f, 0); net.addChat("[System] Ustawiono dzien"); }
-} else if (cmd.equals("/save")) {
+                float newX = Float.parseFloat(p[1]);
+float newY = Float.parseFloat(p[2]);
+float newZ = Float.parseFloat(p[3]);
+saveLastPosition();
+px = newX; py = newY; pz = newZ;
+velY = 0;
+net.addChat("[System] Teleportowano na " + px + " " + py + " " + pz);
+} catch (Exception e) { net.addChat("[Blad] Uzycie: ///tp 16 10 16"); }
+} else if (cmd.equals("///back")) {
+float tempX = px, tempY = py, tempZ = pz;
+px = lastPx; py = lastPy; pz = lastPz;
+lastPx = tempX; lastPy = tempY; lastPz = tempZ;
+velY = 0;
+net.addChat("[System] Cofnieto na: " + px + " " + py + " " + pz);
+} else if (cmd.equals("///speed")) {
+if (p.length > 1) {
+try {
+float s = Float.parseFloat(p[1]);
+if (s >= 0.1f && s <= 10.0f) {
+speedMultiplier = s;
+net.addChat("[System] Predkosc ustawiona na: " + speedMultiplier + "x");
+} else {
+net.addChat("[Blad] Podaj wartosc od 0.1 do 10");
+}
+} catch (Exception e) { net.addChat("[Blad] Uzycie: ///speed <1-10>"); }
+} else {
+speedMultiplier = 1.0f;
+net.addChat("[System] Zresetowano predkosc do 1.0x");
+}
+} else if (cmd.equals("///time") && p.length > 1) {
+if (p[1].equalsIgnoreCase("night")) {
+glClearColor(0.05f, 0.06f, 0.15f, 0);
+net.addChat("[System] Ustawiono noc");
+} else {
+glClearColor(0.5f, 0.8f, 1.0f, 0);
+net.addChat("[System] Ustawiono dzien");
+}
+} else if (cmd.equals("///save")) {
 String name = (p.length > 1) ? p[1] : "world.map";
 net.addChat(world.saveMap(name) ? "[System] Zapisano mape: " + name : "[Blad] Nie udalo sie zapisac!");
-} else if (cmd.equals("/load")) {
+} else if (cmd.equals("///load")) {
 String name = (p.length > 1) ? p[1] : "world.map";
 net.addChat(world.loadMap(name) ? "[System] Wczytano mape: " + name : "[Blad] Brak pliku: " + name);
-} else if (cmd.equals("/new")) {
+} else if (cmd.equals("///new")) {
 world.generate();
 net.addChat("[System] Wygenerowano nowy swiat!");
-} else if (cmd.equals("/clear")) {
+} else if (cmd.equals("///clear")) {
 net.chatHistory.clear();
 } else {
-net.addChat("[Blad] Nieznana komenda. Wpisz /help");
+net.addChat("[Blad] Nieznana komenda. Wpisz ///help");
 }
 }
 private void connectToIp() {
@@ -252,13 +299,18 @@ glfwSetInputMode(window, GLFW_CURSOR, state == 1 ? GLFW_CURSOR_DISABLED : GLFW_C
 if (state == 1) firstMouse = true;
 }
 private void updatePhysics() {
-float speed = flying ? 0.14f : 0.08f, dx = 0, dz = 0;
+float baseSpeed = flying ? 0.14f : 0.08f;
+float speed = baseSpeed * speedMultiplier;
+float dx = 0, dz = 0;
 double rad = Math.toRadians(yaw);
 if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) { dx += Math.sin(rad) * speed; dz -= Math.cos(rad) * speed; }
 if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) { dx -= Math.sin(rad) * speed; dz += Math.cos(rad) * speed; }
 if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) { dx -= Math.cos(rad) * speed; dz -= Math.sin(rad) * speed; }
 if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) { dx += Math.cos(rad) * speed; dz += Math.sin(rad) * speed; }
-if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) { px = 16; py = 8; pz = 16; velY = 0; }
+if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) {
+saveLastPosition();
+px = 16; py = 8; pz = 16; velY = 0;
+}
 if (flying) {
 velY = 0;
 if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS) velY = speed;
