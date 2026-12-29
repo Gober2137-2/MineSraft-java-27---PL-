@@ -24,17 +24,34 @@ public class Network {
                 addChat("[System] Serwer LAN uruchomiony (25565)");
                 Socket client = server.accept();
                 setupStreams(client);
-                synchronized (out) {
-                    out.writeByte(3);
-                    out.writeInt(world.blocks.size());
-                    for (Map.Entry<Long, Integer> e : world.blocks.entrySet()) {
-                        out.writeLong(e.getKey());
-                        out.writeInt(e.getValue());
-                    }
-                    out.flush();
-                }
+                sendFullMap();
             } catch (Exception e) { addChat("[Blad] " + e.getMessage()); }
         }).start();
+    }
+
+    public void sendFullMap() {
+        if (!connected || out == null) return;
+        try {
+            synchronized (out) {
+                out.writeByte(3);
+                // 1. Wyslanie listy wygenerowanych chunkow
+                List<Long> chunks = new ArrayList<>(world.generatedChunks);
+                out.writeInt(chunks.size());
+                for (long ck : chunks) out.writeLong(ck);
+
+                // 2. Wyslanie wszystkich blokow ze swiata hosta
+                List<Map.Entry<Long, Integer>> entries = new ArrayList<>(world.blocks.entrySet());
+                out.writeInt(entries.size());
+                for (Map.Entry<Long, Integer> e : entries) {
+                    out.writeLong(e.getKey());
+                    out.writeInt(e.getValue());
+                }
+                out.flush();
+                addChat("[System] Wyslano mape do gracza (" + entries.size() + " blokow)");
+            }
+        } catch (Exception e) {
+            connected = false;
+        }
     }
 
     public void join(String ip) {
@@ -56,7 +73,7 @@ public class Network {
         out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
         DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
         connected = true;
-        addChat("[System] Polaczono z drugim graczem!");
+        addChat("[System] Polaczono! Pobieranie mapy...");
 
         while (connected) {
             byte packet = in.readByte();
@@ -65,13 +82,35 @@ public class Network {
             } else if (packet == 2) {
                 world.setBlock(in.readInt(), in.readInt(), in.readInt(), in.readInt());
             } else if (packet == 3) {
+                // Odbior calej mapy od hosta
                 world.blocks.clear();
-                int count = in.readInt();
-                for (int i = 0; i < count; i++) {
-                    world.blocks.put(in.readLong(), in.readInt());
+                world.generatedChunks.clear();
+                world.torches.clear();
+
+                int chunkCount = in.readInt();
+                for (int i = 0; i < chunkCount; i++) {
+                    world.generatedChunks.add(in.readLong());
                 }
+
+                int blockCount = in.readInt();
+                for (int i = 0; i < blockCount; i++) {
+                    long k = in.readLong();
+                    int id = in.readInt();
+                    world.blocks.put(k, id);
+                    if (id == 13) {
+                        int x = (int) ((k >> 42) & 0x1FFFFF); if ((x & 0x100000) != 0) x |= ~0x1FFFFF;
+                        int y = (int) ((k >> 21) & 0xFFFFF);  if ((y & 0x80000) != 0)  y |= ~0xFFFFF;
+                        int z = (int) (k & 0x1FFFFF);         if ((z & 0x100000) != 0) z |= ~0x1FFFFF;
+                        world.torches.add(new int[]{x, y, z});
+                    }
+                }
+                addChat("[System] Pobrano mape hosta (" + blockCount + " blokow)!");
             } else if (packet == 4) {
                 addChat(in.readUTF());
+            } else if (packet == 5) {
+                world.blocks.clear();
+                world.torches.clear();
+                world.mobs.clear();
             }
         }
     }
@@ -90,5 +129,10 @@ public class Network {
         addChat(msg);
         if (!connected || out == null) return;
         try { synchronized (out) { out.writeByte(4); out.writeUTF(msg); out.flush(); } } catch (Exception e) { connected = false; }
+    }
+
+    public void sendClearMap() {
+        if (!connected || out == null) return;
+        try { synchronized (out) { out.writeByte(5); out.flush(); } } catch (Exception e) { connected = false; }
     }
 }
