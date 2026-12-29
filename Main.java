@@ -21,7 +21,7 @@ public class Main {
 
     public boolean creative = true, flying = false, chatOpen = false, craftOpen = false, ignoreNextChar = false;
     public String chatInput = "";
-    private long lastSpaceTime = 0, lastDamageTime = 0;
+    public long lastSpaceTime = 0, lastDamageTime = 0;
 
     public float px = 16.0f, py = 12.0f, pz = 16.0f, velY = 0.0f, yaw = 45.0f, pitch = 20.0f;
     public float lastPx = 16.0f, lastPy = 12.0f, lastPz = 16.0f;
@@ -32,7 +32,7 @@ public class Main {
     public int[] counts = {10, 10, 10, 8, 8, 8, 2, 1, 4};
 
     public boolean onGround = false, firstMouse = true, f2Pressed = false, escPressed = false;
-    private double lastX = 400, lastY = 300;
+    public double lastX = 400, lastY = 300;
     public int[] targetBlock = null;
     private Random rand = new Random();
 
@@ -42,7 +42,7 @@ public class Main {
 
         if (!glfwInit()) throw new IllegalStateException("Blad GLFW");
         glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
-        window = glfwCreateWindow(800, 600, "MineSraft 3D: Java dedytion 1.8", NULL, NULL);
+        window = glfwCreateWindow(800, 600, "MineSraft 3D: Java dedytion 1.9", NULL, NULL);
 
         glfwSetScrollCallback(window, (win, xoff, yoff) -> {
             if (state != 1 || chatOpen || craftOpen) return;
@@ -213,7 +213,7 @@ public class Main {
         glEnable(GL_DEPTH_TEST);
 
         TextureFnd.init();
-world = new World();
+        world = new World();
 net = new Network(world);
 hud = new Hud();
 net.addChat("[System] Wpisz ///help | Folder modow: mods/");
@@ -223,6 +223,7 @@ modCtx.world = world;
 modCtx.hud = hud;
 modCtx.net = net;
 ModApi.loadMods(modCtx);
+glfwSwapInterval(modCtx.vsync ? 1 : 0);
 while (!glfwWindowShouldClose(window)) {
 if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
 if (!escPressed && !chatOpen && !craftOpen) {
@@ -268,7 +269,7 @@ world.saveMap("world.map");
 glfwDestroyWindow(window);
 glfwTerminate();
 }
-public void addItemToInv(int id, int amount) {
+private void addItemToInv(int id, int amount) {
 for (int i = 0; i < 9; i++) {
 if (hotbar[i] == id) { counts[i] += amount; return; }
 }
@@ -342,7 +343,7 @@ net.addChat("[Smierc] Zostales pokonany przez Zombie!");
 }
 }
 private void saveLastPosition() { lastPx = px; lastPy = py; lastPz = pz; }
-private void executeChatOrCommand(String text) {
+public void executeChatOrCommand(String text) {
 if (text.isEmpty()) return;
 if (!text.startsWith("///")) {
 net.sendChat((net.isHost ? "[Host] " : "[Gracz] ") + text);
@@ -351,8 +352,7 @@ return;
 String[] p = text.split(" ");
 String cmd = p[0].toLowerCase();
 if (cmd.equals("///help")) {
-net.addChat("Komendy: ///gm 1|0, ///tp X Y Z, ///back, ///speed , ///time day|night, ///spawn, ///save, ///load, ///new");
-if (!modCtx.commands.isEmpty()) net.addChat("Komendy z modow: " + String.join(", ", modCtx.commands.keySet()));
+net.addChat("Komendy: ///gm 1|0, ///tp X Y Z, ///back, ///speed , ///time day|night, ///mapclear, ///remap @s &cmd, ///spawn, ///save, ///load, ///new, ///clear");
 } else if ((cmd.equals("///gamemode") || cmd.equals("///gm")) && p.length > 1) {
 if (p[1].equals("1") || p[1].equalsIgnoreCase("creative")) {
 creative = true;
@@ -386,6 +386,29 @@ net.addChat("[System] Predkosc: 1.0x");
 } else if (cmd.equals("///time") && p.length > 1) {
 if (p[1].equalsIgnoreCase("night")) { worldTime = 0.80f; net.addChat("[System] Ustawiono noc"); }
 else { worldTime = 0.30f; net.addChat("[System] Ustawiono dzien"); }
+} else if (cmd.equals("///mapclear")) {
+world.blocks.clear();
+world.torches.clear();
+world.mobs.clear();
+net.addChat("[System] Wyczyszczono cala mape!");
+} else if (cmd.equals("///remap")) {
+if (p.length >= 3 && p[1].equalsIgnoreCase("@s")) {
+String rawChain = text.substring(text.indexOf("@s") + 2).trim();
+String[] subCommands = rawChain.split("&&");
+for (String sub : subCommands) {
+sub = sub.trim();
+if (sub.isEmpty()) continue;
+if (sub.startsWith("&")) {
+sub = "///" + sub.substring(1);
+} else if (!sub.startsWith("///")) {
+sub = "///" + sub;
+}
+net.addChat("[Remap @s] -> " + sub);
+executeChatOrCommand(sub);
+}
+} else {
+net.addChat("[Blad] Uzycie: ///remap @s &mapclear &&tp 0 0 0");
+}
 } else if (cmd.equals("///spawn")) {
 world.mobs.add(new World.Mob(px + 3, py, pz + 3));
 net.addChat("[System] Zrespiono Zombie!");
