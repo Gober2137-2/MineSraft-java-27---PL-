@@ -5,6 +5,7 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.net.*;
 import java.nio.ByteBuffer;
+import java.util.Random;
 import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.system.MemoryUtil.*;
@@ -54,7 +55,7 @@ public class Main {
             if (state == 3) {
                 if ((Character.isDigit(c) || c == '.') && inputIp.length() < 15) inputIp += c;
             } else if (state == 1 && chatOpen) {
-                if (c >= 32 && c <= 126 && chatInput.length() < 48) chatInput += c;
+                if (c >= 32 && c <= 126 && chatInput.length() < 120) chatInput += c;
             }
         });
 
@@ -217,7 +218,7 @@ public class Main {
         String[] p = text.split(" ");
         String cmd = p[0].toLowerCase();
         if (cmd.equals("///help")) {
-            net.addChat("Komendy: ///gm 1|0, ///tp X Y Z, ///back, ///speed [1-10], ///time day|night, ///save, ///load, ///new, ///clear");
+            net.addChat("Komendy: ///gm 1|0, ///tp X Y Z, ///back, ///speed [1-10], ///time day|night, ///fill all id:1,2, ///save, ///load, ///new, ///clear");
         } else if ((cmd.equals("///gamemode") || cmd.equals("///gm")) && p.length > 1) {
             if (p[1].equals("1") || p[1].equalsIgnoreCase("creative")) {
                 creative = true;
@@ -230,7 +231,7 @@ public class Main {
             try {
                 float newX = Float.parseFloat(p[1]);
                 float newY = Float.parseFloat(p[2]);
-                float newZ = Float.parseFloat(p[3]);
+float newZ = Float.parseFloat(p[3]);
 saveLastPosition();
 px = newX; py = newY; pz = newZ;
 velY = 0;
@@ -264,6 +265,47 @@ net.addChat("[System] Ustawiono noc");
 } else {
 glClearColor(0.5f, 0.8f, 1.0f, 0);
 net.addChat("[System] Ustawiono dzien");
+}
+} else if (cmd.equals("///fill")) {
+try {
+Random fillRand = new Random();
+int x1 = 0, y1 = 0, z1 = 0, x2 = world.WX - 1, y2 = world.WY - 1, z2 = world.WZ - 1;
+String idArg = "";
+if (p.length >= 3 && p[1].equalsIgnoreCase("all")) {
+idArg = p[2];
+} else if (p.length >= 8) {
+x1 = Math.max(0, Math.min(world.WX - 1, Integer.parseInt(p[1])));
+y1 = Math.max(0, Math.min(world.WY - 1, Integer.parseInt(p[2])));
+z1 = Math.max(0, Math.min(world.WZ - 1, Integer.parseInt(p[3])));
+x2 = Math.max(0, Math.min(world.WX - 1, Integer.parseInt(p[4])));
+y2 = Math.max(0, Math.min(world.WY - 1, Integer.parseInt(p[5])));
+z2 = Math.max(0, Math.min(world.WZ - 1, Integer.parseInt(p[6])));
+idArg = p[7];
+} else {
+net.addChat("[Blad] Uzycie: ///fill all id:1,2,3 lub ///fill x1 y1 z1 x2 y2 z2 id:1,2");
+return;
+}
+if (idArg.toLowerCase().startsWith("id:")) idArg = idArg.substring(3);
+String[] idTokens = idArg.split(",");
+int[] ids = new int[idTokens.length];
+for (int i = 0; i < idTokens.length; i++) {
+ids[i] = Integer.parseInt(idTokens[i].trim());
+if (0 > ids[i] || ids[i] > 9) ids[i] = 0;
+}
+int minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
+int minY = Math.min(y1, y2), maxY = Math.max(y1, y2);
+int minZ = Math.min(z1, z2), maxZ = Math.max(z1, z2);
+for (int x = minX; maxX >= x; x++) {
+for (int y = minY; maxY >= y; y++) {
+for (int z = minZ; maxZ >= z; z++) {
+world.blocks[x][y][z] = ids[fillRand.nextInt(ids.length)];
+}
+}
+}
+if (net.isHost) net.sendFullMap();
+net.addChat("[System] Wypelniono obszar blokami (" + idArg + ")");
+} catch (Exception e) {
+net.addChat("[Blad] Niepoprawna skladnia ///fill!");
 }
 } else if (cmd.equals("///save")) {
 String name = (p.length > 1) ? p[1] : "world.map";
