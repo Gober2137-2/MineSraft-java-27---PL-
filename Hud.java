@@ -71,28 +71,27 @@ public class Hud {
         glMatrixMode(GL_MODELVIEW); glLoadIdentity();
 
         if (state == 1) {
-            // Celownik
             glColor3f(1, 1, 1); glLineWidth(2.0f); glBegin(GL_LINES);
             glVertex2f(390, 300); glVertex2f(410, 300); glVertex2f(400, 290); glVertex2f(400, 310);
             glEnd();
 
-            // Status trybu gry u gory
             drawStr("Tryb: " + (creative ? "CREATIVE" : "SURVIVAL") + (flying ? " [LOT]" : ""), 15, 10, 8, false);
-
-            // Nazwa wybranego bloku nad hotbarem
             drawStr(World.getBlockName(sel), 16, 400, 512, true);
 
-            // 9-slotowy pasek blokow (1-9 + Scroll)
             for (int i = 1; 9 >= i; i++) {
                 float bx = 135 + (i - 1) * 60;
                 glColor4f(i == sel ? 1 : 0.2f, i == sel ? 1 : 0.2f, i == sel ? 1 : 0.2f, 0.85f);
                 rect(bx - 3, 540, bx + 47, 590);
-                float[] c = World.getBlockColor(i);
-                glColor3f(c[0], c[1], c[2]);
-                rect(bx, 543, bx + 44, 587);
+                glEnable(GL_TEXTURE_2D);
+                glBindTexture(GL_TEXTURE_2D, TextureFnd.getTex(i, false));
+                glColor3f(1, 1, 1);
+                glBegin(GL_QUADS);
+                glTexCoord2f(0, 0); glVertex2f(bx, 543); glTexCoord2f(1, 0); glVertex2f(bx + 44, 543);
+                glTexCoord2f(1, 1); glVertex2f(bx + 44, 587); glTexCoord2f(0, 1); glVertex2f(bx, 587);
+                glEnd();
+                glDisable(GL_TEXTURE_2D);
             }
 
-            // Historia czatu w lewym dolnym rogu
             int cy = 480 - net.chatHistory.size() * 20;
             if (!net.chatHistory.isEmpty()) {
                 glColor4f(0, 0, 0, chatOpen ? 0.55f : 0.25f);
@@ -103,7 +102,6 @@ public class Hud {
                 }
             }
 
-            // Pole wpisywania wiadomosci pod T
             if (chatOpen) {
                 glColor4f(0, 0, 0, 0.80f);
                 rect(8, 492, 600, 520);

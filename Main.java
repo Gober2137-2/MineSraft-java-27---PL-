@@ -17,7 +17,6 @@ public class Main {
     private int state = 0, prevMenuState = 0, selectedBlock = 2;
     private String inputIp = "127.0.0.1", localIp = "127.0.0.1";
 
-    // Tryb Creative, latanie i czat
     private boolean creative = true, flying = false, chatOpen = false;
     private String chatInput = "";
     private long lastSpaceTime = 0;
@@ -35,7 +34,6 @@ public class Main {
         glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
         window = glfwCreateWindow(800, 600, "MineSraft 3D: Java dedytion 1.4", NULL, NULL);
 
-        // Scroll myszy zmienia aktywny blok (1-9)
         glfwSetScrollCallback(window, (win, xoff, yoff) -> {
             if (state != 1 || chatOpen) return;
             if (yoff > 0) selectedBlock--;
@@ -44,7 +42,6 @@ public class Main {
             if (selectedBlock > 9) selectedBlock = 1;
         });
 
-        // Wpisywanie znakow na czacie lub w polu IP
         glfwSetCharCallback(window, (win, codepoint) -> {
             char c = (char) codepoint;
             if (state == 3) {
@@ -54,7 +51,6 @@ public class Main {
             }
         });
 
-        // Obsluga klawiszy specjalnych (Czat, Creative podwojna spacja, IP)
         glfwSetKeyCallback(window, (win, key, scancode, action, mods) -> {
             if (state == 3 && (action == GLFW_PRESS || action == GLFW_REPEAT)) {
                 if (key == GLFW_KEY_BACKSPACE && inputIp.length() > 0) inputIp = inputIp.substring(0, inputIp.length() - 1);
@@ -79,7 +75,6 @@ public class Main {
                     }
                     return;
                 }
-                // Podwojna Spacja wlacza/wylacza latanie w trybie Creative
                 if (key == GLFW_KEY_SPACE && creative) {
                     long now = System.currentTimeMillis();
                     if (300 > now - lastSpaceTime) {
@@ -145,6 +140,7 @@ public class Main {
         glEnable(GL_DEPTH_TEST);
         glClearColor(0.5f, 0.8f, 1.0f, 0.0f);
 
+        TextureFnd.init();
         world = new World();
         net = new Network(world);
         hud = new Hud();
@@ -192,6 +188,7 @@ public class Main {
             glfwSwapBuffers(window);
             glfwPollEvents();
         }
+        world.saveMap("world.map");
         glfwDestroyWindow(window);
         glfwTerminate();
     }
@@ -205,7 +202,7 @@ public class Main {
         String[] p = text.split(" ");
         String cmd = p[0].toLowerCase();
         if (cmd.equals("/help")) {
-            net.addChat("Komendy: /gm 1, /gm 0, /tp X Y Z, /time day|night, /clear");
+            net.addChat("Komendy: /gm 1|0, /tp X Y Z, /time day|night, /save, /load, /new, /clear");
         } else if ((cmd.equals("/gamemode") || cmd.equals("/gm")) && p.length > 1) {
             if (p[1].equals("1") || p[1].equalsIgnoreCase("creative")) {
                 creative = true;
@@ -221,8 +218,17 @@ public class Main {
                 net.addChat("[System] Teleportowano na " + px + " " + py + " " + pz);
             } catch (Exception e) { net.addChat("[Blad] Uzycie: /tp 16 10 16"); }
         } else if (cmd.equals("/time") && p.length > 1) {
-if (p[1].equalsIgnoreCase("night")) { glClearColor(0.05f, 0.06f, 0.15f, 0); net.addChat("[System] Ustawiono noc"); }
+            if (p[1].equalsIgnoreCase("night")) { glClearColor(0.05f, 0.06f, 0.15f, 0); net.addChat("[System] Ustawiono noc"); }
 else { glClearColor(0.5f, 0.8f, 1.0f, 0); net.addChat("[System] Ustawiono dzien"); }
+} else if (cmd.equals("/save")) {
+String name = (p.length > 1) ? p[1] : "world.map";
+net.addChat(world.saveMap(name) ? "[System] Zapisano mape: " + name : "[Blad] Nie udalo sie zapisac!");
+} else if (cmd.equals("/load")) {
+String name = (p.length > 1) ? p[1] : "world.map";
+net.addChat(world.loadMap(name) ? "[System] Wczytano mape: " + name : "[Blad] Brak pliku: " + name);
+} else if (cmd.equals("/new")) {
+world.generate();
+net.addChat("[System] Wygenerowano nowy swiat!");
 } else if (cmd.equals("/clear")) {
 net.chatHistory.clear();
 } else {

@@ -1,3 +1,4 @@
+import java.io.*;
 import java.util.Random;
 import static org.lwjgl.opengl.GL11.*;
 
@@ -5,9 +6,12 @@ public class World {
     public final int WX = 32, WY = 16, WZ = 32;
     public int[][][] blocks = new int[WX][WY][WZ];
 
-    public World() { generate(); }
+    public World() {
+        if (!loadMap("world.map")) generate();
+    }
 
     public void generate() {
+        blocks = new int[WX][WY][WZ];
         Random rand = new Random(12345);
         for (int x = 0; WX > x; x++)
             for (int z = 0; WZ > z; z++) {
@@ -21,6 +25,35 @@ public class World {
                 if (x > 3 && WX - 4 > x && z > 3 && WZ - 4 > z && (Math.abs(x - 16) > 3 || Math.abs(z - 16) > 3))
                     if (rand.nextInt(38) == 0) placeTree(x, h, z);
             }
+    }
+
+    public boolean saveMap(String fileName) {
+        if (!fileName.endsWith(".map")) fileName += ".map";
+        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(fileName)))) {
+            out.writeInt(0x4D415031); // Naglowek "MAP1"
+            out.writeInt(WX); out.writeInt(WY); out.writeInt(WZ);
+            for (int x = 0; WX > x; x++)
+                for (int y = 0; WY > y; y++)
+                    for (int z = 0; WZ > z; z++) out.writeByte(blocks[x][y][z]);
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    public boolean loadMap(String fileName) {
+        if (!fileName.endsWith(".map")) fileName += ".map";
+        File f = new File(fileName);
+        if (!f.exists()) return false;
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(f)))) {
+            if (in.readInt() != 0x4D415031) return false;
+            int sx = in.readInt(), sy = in.readInt(), sz = in.readInt();
+            for (int x = 0; sx > x; x++)
+                for (int y = 0; sy > y; y++)
+                    for (int z = 0; sz > z; z++) {
+                        int val = in.readByte();
+                        if (WX > x && WY > y && WZ > z) blocks[x][y][z] = val;
+                    }
+            return true;
+        } catch (Exception e) { return false; }
     }
 
     private void placeTree(int tx, int ty, int tz) {
@@ -72,33 +105,47 @@ public class World {
     }
 
     public void render(int[] target, Network net) {
+        glEnable(GL_TEXTURE_2D);
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(1.0f, 1.0f);
-        glBegin(GL_QUADS);
+
         for (int x = 0; WX > x; x++)
             for (int y = 0; WY > y; y++)
                 for (int z = 0; WZ > z; z++) {
                     int t = blocks[x][y][z];
                     if (t == 0) continue;
-                    float[] c = getBlockColor(t);
+
                     if (!isSolid(x, y + 1, z)) {
-                        if (t == 4) glColor3f(0.68f, 0.52f, 0.30f);
-                        else glColor3f(c[0], c[1], c[2]);
-                        glVertex3f(x, y + 1, z); glVertex3f(x, y + 1, z + 1); glVertex3f(x + 1, y + 1, z + 1); glVertex3f(x + 1, y + 1, z);
+                        glBindTexture(GL_TEXTURE_2D, TextureFnd.getTex(t, true));
+                        glColor3f(1.0f, 1.0f, 1.0f);
+                        glBegin(GL_QUADS);
+                        glTexCoord2f(0, 0); glVertex3f(x, y + 1, z);
+                        glTexCoord2f(0, 1); glVertex3f(x, y + 1, z + 1);
+                        glTexCoord2f(1, 1); glVertex3f(x + 1, y + 1, z + 1);
+                        glTexCoord2f(1, 0); glVertex3f(x + 1, y + 1, z);
+                        glEnd();
                     }
                     if (!isSolid(x, y - 1, z)) {
-                        glColor3f(c[0] * 0.65f, c[1] * 0.65f, c[2] * 0.65f);
-                        glVertex3f(x, y, z); glVertex3f(x + 1, y, z); glVertex3f(x + 1, y, z + 1); glVertex3f(x, y, z + 1);
+                        glBindTexture(GL_TEXTURE_2D, TextureFnd.getTex(t == 2 ? 1 : t, false));
+                        glColor3f(0.65f, 0.65f, 0.65f);
+                        glBegin(GL_QUADS);
+                        glTexCoord2f(0, 0); glVertex3f(x, y, z);
+                        glTexCoord2f(1, 0); glVertex3f(x + 1, y, z);
+                        glTexCoord2f(1, 1); glVertex3f(x + 1, y, z + 1);
+                        glTexCoord2f(0, 1); glVertex3f(x, y, z + 1);
+                        glEnd();
                     }
-                    if (!isSolid(x, y, z + 1)) drawSide(x, y, z + 1, x + 1, z + 1, t, 1.0f);
-                    if (!isSolid(x, y, z - 1)) drawSide(x + 1, y, z, x, z, t, 0.85f);
-                    if (!isSolid(x + 1, y, z)) drawSide(x + 1, y, z + 1, x + 1, z, t, 0.92f);
-                    if (!isSolid(x - 1, y, z)) drawSide(x, y, z, x, z + 1, t, 0.92f);
+                    glBindTexture(GL_TEXTURE_2D, TextureFnd.getTex(t, false));
+                    if (!isSolid(x, y, z + 1)) drawTexSide(x, y, z + 1, x + 1, z + 1, 0.95f);
+                    if (!isSolid(x, y, z - 1)) drawTexSide(x + 1, y, z, x, z, 0.80f);
+                    if (!isSolid(x + 1, y, z)) drawTexSide(x + 1, y, z + 1, x + 1, z, 0.88f);
+                    if (!isSolid(x - 1, y, z)) drawTexSide(x, y, z, x, z + 1, 0.88f);
                 }
-        glEnd();
-        glDisable(GL_POLYGON_OFFSET_FILL);
 
-        glColor3f(0, 0, 0); glLineWidth(1.5f); glBegin(GL_LINES);
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glDisable(GL_TEXTURE_2D);
+
+        glColor3f(0, 0, 0); glLineWidth(1.2f); glBegin(GL_LINES);
         for (int x = 0; WX > x; x++)
             for (int y = 0; WY > y; y++)
                 for (int z = 0; WZ > z; z++) {
@@ -116,22 +163,14 @@ public class World {
         if (net != null && net.connected) renderOtherPlayer(net.otherX, net.otherY, net.otherZ, net.otherYaw);
     }
 
-    private void drawSide(float x1, float y, float z1, float x2, float z2, int t, float shade) {
-        float[] c = (t == 2) ? getBlockColor(1) : getBlockColor(t);
-        glColor3f(c[0] * shade, c[1] * shade, c[2] * shade);
-        glVertex3f(x1, y, z1); glVertex3f(x2, y, z2); glVertex3f(x2, y + 1, z2); glVertex3f(x1, y + 1, z1);
-        if (t == 2) {
-            float nx = (z2 - z1) * 0.002f, nz = (x1 - x2) * 0.002f;
-            float[] drops = {0.72f, 0.86f, 0.68f, 0.82f};
-            glColor3f(0.22f * shade, 0.72f * shade, 0.20f * shade);
-            for (int i = 0; 4 > i; i++) {
-                float s1 = i * 0.25f, s2 = (i + 1) * 0.25f;
-                glVertex3f(x1 + (x2 - x1) * s1 + nx, y + drops[i], z1 + (z2 - z1) * s1 + nz);
-                glVertex3f(x1 + (x2 - x1) * s2 + nx, y + drops[i], z1 + (z2 - z1) * s2 + nz);
-                glVertex3f(x1 + (x2 - x1) * s2 + nx, y + 1, z1 + (z2 - z1) * s2 + nz);
-                glVertex3f(x1 + (x2 - x1) * s1 + nx, y + 1, z1 + (z2 - z1) * s1 + nz);
-            }
-        }
+    private void drawTexSide(float x1, float y, float z1, float x2, float z2, float shade) {
+        glColor3f(shade, shade, shade);
+        glBegin(GL_QUADS);
+        glTexCoord2f(0, 1); glVertex3f(x1, y, z1);
+        glTexCoord2f(1, 1); glVertex3f(x2, y, z2);
+        glTexCoord2f(1, 0); glVertex3f(x2, y + 1, z2);
+        glTexCoord2f(0, 0); glVertex3f(x1, y + 1, z1);
+        glEnd();
     }
 
     private void renderOtherPlayer(float x, float y, float z, float yaw) {
