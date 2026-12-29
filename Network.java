@@ -1,11 +1,12 @@
 import java.io.*;
 import java.net.*;
 import java.util.*;
+import java.util.concurrent.*;
 
 public class Network {
     public boolean active = false, isHost = false, connected = false;
     public float otherX = -100, otherY = -100, otherZ = -100, otherYaw = 0;
-    public List<String> chatHistory = new ArrayList<>();
+    public List<String> chatHistory = new CopyOnWriteArrayList<>();
     private DataOutputStream out;
     private World world;
 
@@ -13,18 +14,19 @@ public class Network {
 
     public void addChat(String msg) {
         chatHistory.add(msg);
-        if (chatHistory.size() > 14) chatHistory.remove(0);
+        while (chatHistory.size() > 14) chatHistory.remove(0);
     }
 
     public void startHost() {
         if (active) return;
-        active = true; isHost = true;
+        active = true; isHost = true; world.isClient = false;
         new Thread(() -> {
             try (ServerSocket server = new ServerSocket(25565)) {
                 addChat("[System] Serwer LAN uruchomiony (25565)");
-                Socket client = server.accept();
-                setupStreams(client);
-                sendFullMap();
+                while (active) {
+                    Socket client = server.accept();
+                    setupStreams(client);
+                }
             } catch (Exception e) { addChat("[Blad] " + e.getMessage()); }
         }).start();
     }
@@ -34,12 +36,10 @@ public class Network {
         try {
             synchronized (out) {
                 out.writeByte(3);
-                // 1. Wyslanie listy wygenerowanych chunkow
                 List<Long> chunks = new ArrayList<>(world.generatedChunks);
                 out.writeInt(chunks.size());
                 for (long ck : chunks) out.writeLong(ck);
 
-                // 2. Wyslanie wszystkich blokow ze swiata hosta
                 List<Map.Entry<Long, Integer>> entries = new ArrayList<>(world.blocks.entrySet());
                 out.writeInt(entries.size());
                 for (Map.Entry<Long, Integer> e : entries) {
@@ -56,14 +56,17 @@ public class Network {
 
     public void join(String ip) {
         if (active) return;
-        active = true; isHost = false;
+        active = true; isHost = false; world.isClient = true;
+        world.blocks.clear();
+        world.generatedChunks.clear();
+        world.torches.clear();
         new Thread(() -> {
             try {
                 Socket socket = new Socket(ip, 25565);
                 setupStreams(socket);
             } catch (Exception e) {
                 addChat("[Blad polaczenia] " + e.getMessage());
-                active = false;
+                active = false; world.isClient = false;
             }
         }).start();
     }
@@ -73,7 +76,16 @@ public class Network {
         out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
         DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
         connected = true;
-        addChat("[System] Polaczono! Pobieranie mapy...");
+        addChat("[System] Polaczono!");
+
+        if (!isHost) {
+            synchronized (out) {
+                out.writeByte(6);
+                out.flush();
+            }
+        } else {
+            sendFullMap();
+        }
 
         while (connected) {
             byte packet = in.readByte();
@@ -82,35 +94,37 @@ public class Network {
             } else if (packet == 2) {
                 world.setBlock(in.readInt(), in.readInt(), in.readInt(), in.readInt());
             } else if (packet == 3) {
-                // Odbior calej mapy od hosta
-                world.blocks.clear();
-                world.generatedChunks.clear();
-                world.torches.clear();
+                Set<Long> newChunks = ConcurrentHashMap.newKeySet();
+                Map<Long, Integer> newBlocks = new ConcurrentHashMap<>();
+                List<int[]> newTorches = new CopyOnWriteArrayList<>();
 
                 int chunkCount = in.readInt();
-                for (int i = 0; i < chunkCount; i++) {
-                    world.generatedChunks.add(in.readLong());
-                }
+                for (int i = 0; i < chunkCount; i++) newChunks.add(in.readLong());
 
                 int blockCount = in.readInt();
                 for (int i = 0; i < blockCount; i++) {
                     long k = in.readLong();
                     int id = in.readInt();
-                    world.blocks.put(k, id);
+                    newBlocks.put(k, id);
                     if (id == 13) {
-                        int x = (int) ((k >> 42) & 0x1FFFFF); if ((x & 0x100000) != 0) x |= ~0x1FFFFF;
-                        int y = (int) ((k >> 21) & 0xFFFFF);  if ((y & 0x80000) != 0)  y |= ~0xFFFFF;
-                        int z = (int) (k & 0x1FFFFF);         if ((z & 0x100000) != 0) z |= ~0x1FFFFF;
-                        world.torches.add(new int[]{x, y, z});
+                        int x = (int) ((k >> 42) & 0x1FFFFFL); if ((x & 0x100000) != 0) x |= ~0x1FFFFF;
+                        int y = (int) ((k >> 21) & 0xFFFFFL);  if ((y & 0x80000) != 0)  y |= ~0xFFFFF;
+                        int z = (int) (k & 0x1FFFFFL);         if ((z & 0x100000) != 0) z |= ~0x1FFFFF;
+                        newTorches.add(new int[]{x, y, z});
                     }
                 }
-                addChat("[System] Pobrano mape hosta (" + blockCount + " blokow)!");
+                world.generatedChunks = newChunks;
+                world.blocks = newBlocks;
+                world.torches = newTorches;
+                addChat("[System] Zsynchronizowano mape hosta (" + blockCount + " blokow)!");
             } else if (packet == 4) {
                 addChat(in.readUTF());
             } else if (packet == 5) {
                 world.blocks.clear();
                 world.torches.clear();
                 world.mobs.clear();
+            } else if (packet == 6 && isHost) {
+                sendFullMap();
             }
         }
     }

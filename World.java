@@ -1,20 +1,26 @@
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.*;
 import static org.lwjgl.opengl.GL11.*;
 
 public class World {
     public final int WX = 64, WY = 32, WZ = 64;
     public int renderRange = 36;
-    public Map<Long, Integer> blocks = new HashMap<>();
-    public Set<Long> generatedChunks = new HashSet<>();
-    public List<int[]> torches = new ArrayList<>();
-    public List<Mob> mobs = new ArrayList<>();
+    public boolean isClient = false;
+    public Map<Long, Integer> blocks = new ConcurrentHashMap<>();
+    public Set<Long> generatedChunks = ConcurrentHashMap.newKeySet();
+    public List<int[]> torches = new CopyOnWriteArrayList<>();
+    public List<Mob> mobs = new CopyOnWriteArrayList<>();
     private int lastTex = -1;
 
-    // Otwarte rejestry dla modow
-    public static Map<Integer, String> customNames = new HashMap<>();
-    public static Set<Integer> nonSolidBlocks = new HashSet<>(Arrays.asList(0, 11, 13));
-    public static Set<Integer> transparentBlocks = new HashSet<>(Arrays.asList(0, 10, 11, 12, 13));
+    public static Map<Integer, String> customNames = new ConcurrentHashMap<>();
+    public static Set<Integer> nonSolidBlocks = ConcurrentHashMap.newKeySet();
+    public static Set<Integer> transparentBlocks = ConcurrentHashMap.newKeySet();
+
+    static {
+        nonSolidBlocks.addAll(Arrays.asList(0, 11, 13));
+        transparentBlocks.addAll(Arrays.asList(0, 10, 11, 12, 13));
+    }
 
     public static class Mob {
         public float x, y, z, yaw, hp = 10;
@@ -27,7 +33,7 @@ public class World {
     }
 
     public static long key(int x, int y, int z) {
-        return (((long) (x & 0x1FFFFF)) << 42) | (((long) (y & 0xFFFFF)) << 21) | ((long) (z & 0x1FFFFF));
+        return ((x & 0x1FFFFFL) << 42) | ((y & 0xFFFFFL) << 21) | (z & 0x1FFFFFL);
     }
 
     public static long chunkKey(int cx, int cz) {
@@ -58,6 +64,7 @@ public class World {
     }
 
     public void ensureChunksAround(float px, float pz) {
+        if (isClient) return;
         int pcx = Math.floorDiv((int) Math.floor(px), 16);
         int pcz = Math.floorDiv((int) Math.floor(pz), 16);
         int radius = 3;
@@ -134,9 +141,9 @@ public class World {
                 int id = in.readInt();
                 blocks.put(k, id);
                 if (id == 13) {
-                    int x = (int) ((k >> 42) & 0x1FFFFF); if ((x & 0x100000) != 0) x |= ~0x1FFFFF;
-                    int y = (int) ((k >> 21) & 0xFFFFF);  if ((y & 0x80000) != 0)  y |= ~0xFFFFF;
-                    int z = (int) (k & 0x1FFFFF);         if ((z & 0x100000) != 0) z |= ~0x1FFFFF;
+                    int x = (int) ((k >> 42) & 0x1FFFFFL); if ((x & 0x100000) != 0) x |= ~0x1FFFFF;
+                    int y = (int) ((k >> 21) & 0xFFFFFL);  if ((y & 0x80000) != 0)  y |= ~0xFFFFF;
+                    int z = (int) (k & 0x1FFFFFL);         if ((z & 0x100000) != 0) z |= ~0x1FFFFF;
                     torches.add(new int[]{x, y, z});
                 }
             }
@@ -183,14 +190,13 @@ public class World {
     public static String getBlockName(int t) {
         if (customNames.containsKey(t)) return customNames.get(t);
         String[] names = {"", "Ziemia", "Trawa", "Kamien", "Drewno", "Liscie", "Deski", "Bruk", "Piasek", "Cegla", "Drzwi", "Drzwi (otw)", "Lozko", "Pochodnia"};
-        return (t >= 1 && t < names.length) ? names[t] : "";
+        return (t >= 1 && t < names.length) ? names[t] : "Blok #" + t;
     }
 
     private float getLightAt(int x, int y, int z, float sunLight) {
         if (torches.isEmpty() || sunLight >= 0.98f) return sunLight;
         float best = sunLight;
-        for (int i = 0; i < torches.size(); i++) {
-            int[] t = torches.get(i);
+        for (int[] t : torches) {
             int dx = Math.abs(t[0] - x);
             if (dx > 6) continue;
             int dy = Math.abs(t[1] - y);
@@ -224,12 +230,15 @@ public class World {
 
         for (Map.Entry<Long, Integer> entry : blocks.entrySet()) {
             long k = entry.getKey();
-            int x = (int) ((k >> 42) & 0x1FFFFF); if ((x & 0x100000) != 0) x |= ~0x1FFFFF;
+            int x = (int) ((k >> 42) & 0x1FFFFFL); if ((x & 0x100000) != 0) x |= ~0x1FFFFF;
             if (Math.abs(x - cx) > range) continue;
-            int y = (int) ((k >> 21) & 0xFFFFF);  if ((y & 0x80000) != 0)  y |= ~0xFFFFF;
+            int y = (int) ((k >> 21) & 0xFFFFFL);  if ((y & 0x80000) != 0)  y |= ~0xFFFFF;
             if (Math.abs(y - cy) > range) continue;
-            int z = (int) (k & 0x1FFFFF);         if ((z & 0x100000) != 0) z |= ~0x1FFFFF;
+            int z = (int) (k & 0x1FFFFFL);         if ((z & 0x100000) != 0) z |= ~0x1FFFFF;
             if (Math.abs(z - cz) > range) continue;
+
+            int t = entry.getValue();
+            if (t == 14) continue;
 
             boolean topOpen = !isOpaque(x, y + 1, z);
             boolean botOpen = !isOpaque(x, y - 1, z);
@@ -238,25 +247,22 @@ public class World {
             boolean rOpen = !isOpaque(x + 1, y, z);
             boolean lOpen = !isOpaque(x - 1, y, z);
 
-            int t = entry.getValue();
-            if (!transparentBlocks.contains(t) && !topOpen && !botOpen && !fOpen && !bOpen && !rOpen && !lOpen) continue;
-
-            float light = (t == 13) ? 1.0f : getLightAt(x, y, z, sunLight);
-
-            if (t == 10 || t == 11) {
-                bindTex(TextureFnd.getTex(t, false));
-if (t == 10) renderBoxCustom(x, y, z + 0.4f, x + 1, y + 1, z + 0.6f, light);
-else renderBoxCustom(x, y, z, x + 0.2f, y + 1, z + 1, light);
+if (!transparentBlocks.contains(t) && !topOpen && !botOpen && !fOpen && !bOpen && !rOpen && !lOpen) continue;
+float light = (t == 13) ? 1.0f : getLightAt(x, y, z, sunLight);
+if (t == 10 || t == 11) {
+bindTex(TextureFnd.getTex(t, false));
+if (t == 10) renderBoxCustom(x, y, z + 0.4f, x + 1, y + 1, z + 0.6f, light, 1f);
+else renderBoxCustom(x, y, z, x + 0.2f, y + 1, z + 1, light, 1f);
 continue;
 }
 if (t == 12) {
 bindTex(TextureFnd.getTex(t, false));
-renderBoxCustom(x, y, z, x + 1, y + 0.55f, z + 1, light);
+renderBoxCustom(x, y, z, x + 1, y + 0.55f, z + 1, light, 1f);
 continue;
 }
 if (t == 13) {
 bindTex(TextureFnd.getTex(t, false));
-renderBoxCustom(x + 0.42f, y, z + 0.42f, x + 0.58f, y + 0.75f, z + 0.58f, 1.0f);
+renderBoxCustom(x + 0.42f, y, z + 0.42f, x + 0.58f, y + 0.75f, z + 0.58f, 1.0f, 1f);
 continue;
 }
 if (topOpen) {
@@ -285,11 +291,34 @@ if (bOpen) drawTexSide(x + 1, y, z, x, z, 0.80f * light);
 if (rOpen) drawTexSide(x + 1, y, z + 1, x + 1, z, 0.88f * light);
 if (lOpen) drawTexSide(x, y, z, x, z + 1, 0.88f * light);
 }
+glEnable(GL_BLEND);
+glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+bindTex(TextureFnd.getTex(14, true));
+for (Map.Entry<Long, Integer> entry : blocks.entrySet()) {
+if (entry.getValue() != 14) continue;
+long k = entry.getKey();
+int x = (int) ((k >> 42) & 0x1FFFFFL); if ((x & 0x100000) != 0) x |= ~0x1FFFFF;
+if (Math.abs(x - cx) > range) continue;
+int y = (int) ((k >> 21) & 0xFFFFFL);  if ((y & 0x80000) != 0)  y |= ~0xFFFFF;
+if (Math.abs(y - cy) > range) continue;
+int z = (int) (k & 0x1FFFFFL);         if ((z & 0x100000) != 0) z |= ~0x1FFFFF;
+if (Math.abs(z - cz) > range) continue;
+if (getBlock(x, y + 1, z) != 14 && !isOpaque(x, y + 1, z)) {
+glColor4f(sunLight, sunLight, sunLight, 0.72f);
+glBegin(GL_QUADS);
+glTexCoord2f(0, 0); glVertex3f(x, y + 0.88f, z);
+glTexCoord2f(0, 1); glVertex3f(x, y + 0.88f, z + 1);
+glTexCoord2f(1, 1); glVertex3f(x + 1, y + 0.88f, z + 1);
+glTexCoord2f(1, 0); glVertex3f(x + 1, y + 0.88f, z);
+glEnd();
+}
+}
+glDisable(GL_BLEND);
+glDisable(GL_POLYGON_OFFSET_FILL);
+glDisable(GL_TEXTURE_2D);
 if (render3DHooks != null) {
 for (ModApi.Action a : render3DHooks) a.run();
 }
-glDisable(GL_POLYGON_OFFSET_FILL);
-glDisable(GL_TEXTURE_2D);
 if (target != null) {
 glColor3f(1, 1, 1); glLineWidth(3.0f); glBegin(GL_LINES);
 drawBoxLines(target[0] - 0.004f, target[1] - 0.004f, target[2] - 0.004f, target[0] + 1.004f, target[1] + 1.004f, target[2] + 1.004f);
@@ -298,8 +327,8 @@ glEnd();
 if (net != null && net.connected) renderHumanoid(net.otherX, net.otherY, net.otherZ, net.otherYaw, 0.10f, 0.65f, 0.75f);
 for (Mob m : mobs) renderHumanoid(m.x, m.y, m.z, m.yaw, 0.25f, 0.65f, 0.20f);
 }
-public void renderBoxCustom(float x0, float y0, float z0, float x1, float y1, float z1, float l) {
-glColor3f(l, l, l);
+private void renderBoxCustom(float x0, float y0, float z0, float x1, float y1, float z1, float l, float a) {
+glColor4f(l, l, l, a);
 glBegin(GL_QUADS);
 glTexCoord2f(0, 0); glVertex3f(x0, y1, z0); glTexCoord2f(0, 1); glVertex3f(x0, y1, z1);
 glTexCoord2f(1, 1); glVertex3f(x1, y1, z1); glTexCoord2f(1, 0); glVertex3f(x1, y1, z0);

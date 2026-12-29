@@ -42,7 +42,7 @@ public class Main {
 
         if (!glfwInit()) throw new IllegalStateException("Blad GLFW");
         glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
-        window = glfwCreateWindow(800, 600, "MineSraft 3D: Java dedytion 1.9", NULL, NULL);
+        window = glfwCreateWindow(800, 600, "MineSraft 3D: Java dedytion 2.0", NULL, NULL);
 
         glfwSetScrollCallback(window, (win, xoff, yoff) -> {
             if (state != 1 || chatOpen || craftOpen) return;
@@ -213,7 +213,7 @@ public class Main {
         glEnable(GL_DEPTH_TEST);
 
         TextureFnd.init();
-        world = new World();
+world = new World();
 net = new Network(world);
 hud = new Hud();
 net.addChat("[System] Wpisz ///help | Folder modow: mods/");
@@ -265,7 +265,7 @@ hud.render(state, selectedBlock, net, inputIp, localIp, creative, flying, chatOp
 glfwSwapBuffers(window);
 glfwPollEvents();
 }
-world.saveMap("world.map");
+if (!world.isClient) world.saveMap("world.map");
 glfwDestroyWindow(window);
 glfwTerminate();
 }
@@ -307,7 +307,7 @@ return true;
 return false;
 }
 private void updateMobs(boolean isNight) {
-if (creative) { world.mobs.clear(); return; }
+if (creative || world.isClient) { world.mobs.clear(); return; }
 if (isNight && world.mobs.size() < 8 && rand.nextInt(180) == 0) {
 int mx = (int) px + rand.nextInt(32) - 16;
 int mz = (int) pz + rand.nextInt(32) - 16;
@@ -390,6 +390,7 @@ else { worldTime = 0.30f; net.addChat("[System] Ustawiono dzien"); }
 world.blocks.clear();
 world.torches.clear();
 world.mobs.clear();
+net.sendClearMap();
 net.addChat("[System] Wyczyszczono cala mape!");
 } else if (cmd.equals("///remap")) {
 if (p.length >= 3 && p[1].equalsIgnoreCase("@s")) {
@@ -417,10 +418,16 @@ String name = (p.length > 1) ? p[1] : "world.map";
 net.addChat(world.saveMap(name) ? "[System] Zapisano mape: " + name : "[Blad] Nie udalo sie zapisac!");
 } else if (cmd.equals("///load")) {
 String name = (p.length > 1) ? p[1] : "world.map";
-net.addChat(world.loadMap(name) ? "[System] Wczytano mape: " + name : "[Blad] Brak pliku: " + name);
+if (world.loadMap(name)) {
+net.addChat("[System] Wczytano mape: " + name);
+if (net.isHost) net.sendFullMap();
+} else {
+net.addChat("[Blad] Brak pliku: " + name);
+}
 } else if (cmd.equals("///new")) {
 world.generate();
 net.addChat("[System] Wygenerowano nowy swiat!");
+if (net.isHost) net.sendFullMap();
 } else if (cmd.equals("///clear")) {
 net.chatHistory.clear();
 } else if (modCtx.commands.containsKey(cmd)) {
@@ -446,7 +453,7 @@ glfwSetInputMode(window, GLFW_CURSOR, state == 1 ? GLFW_CURSOR_DISABLED : GLFW_C
 if (state == 1) firstMouse = true;
 }
 private void updatePhysics() {
-float baseSpeed = flying ? 0.14f : 0.08f;
+float baseSpeed = flying ? 0.09f : 0.045f;
 float speed = baseSpeed * speedMultiplier;
 float dx = 0, dz = 0;
 double rad = Math.toRadians(yaw);
@@ -463,8 +470,8 @@ velY = 0;
 if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS) velY = speed;
 if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) velY = -speed;
 } else {
-if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS && onGround) { velY = 0.16f; onGround = false; }
-velY -= 0.008f;
+if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS && onGround) { velY = 0.15f; onGround = false; }
+velY -= 0.007f;
 if (velY < -0.4f) velY = -0.4f;
 }
 px += dx; if (collides()) px -= dx;
